@@ -50,7 +50,7 @@ std::unique_ptr<Motor> Connector::getMotor(uint8_t id)
   return std::make_unique<Motor>(id, result.value(), this);
 }
 
-std::vector<std::unique_ptr<Motor>> Connector::getAllMotors(int start_id, int end_id)
+std::vector<std::unique_ptr<Motor>> Connector::findMotors(int start_id, int end_id)
 {
   if (start_id < 0 || start_id > 252 || end_id < 0 || end_id > 252 || start_id > end_id) {
     throw DxlRuntimeError("Invalid ID range. ID should be in the range of 0 to 252.");
@@ -64,6 +64,43 @@ std::vector<std::unique_ptr<Motor>> Connector::getAllMotors(int start_id, int en
       continue;
     }
   }
+  return motors;
+}
+
+std::vector<std::unique_ptr<Motor>> Connector::getAllMotors()
+{
+  std::vector<std::unique_ptr<Motor>> motors;
+  std::vector<uint8_t> found_ids;
+
+  // Use broadcastPing to find all connected motors (ID 0-252)
+  int comm_result = packet_handler_->broadcastPing(port_handler_.get(), found_ids);
+
+  if (comm_result != COMM_SUCCESS) {
+    // If broadcast ping fails, fall back to individual ping method for all IDs
+    for (uint8_t id = 0; id <= 252; ++id) {
+      try {
+        std::unique_ptr<Motor> motor = getMotor(id);
+        motors.push_back(std::move(motor));
+      } catch (const DxlRuntimeError & e) {
+        continue;
+      }
+    }
+    return motors;
+  }
+
+  // Create Motor objects for all found IDs
+  for (uint8_t id : found_ids) {
+    try {
+      // Get model number for each found motor
+      Result<uint16_t, DxlError> result = ping(id);
+      if (result.isSuccess()) {
+        motors.push_back(std::make_unique<Motor>(id, result.value(), this));
+      }
+    } catch (const DxlRuntimeError & e) {
+      continue;
+    }
+  }
+
   return motors;
 }
 
